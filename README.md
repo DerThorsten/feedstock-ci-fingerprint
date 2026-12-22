@@ -31,7 +31,8 @@ sequenceDiagram
     S->>F: commit CI files + fingerprint
     M->>F: merge (squash is fine)
     F->>C: build starts
-    C->>U: upload request for commit X
+    C->>U: upload request + identity token
+    U->>U: verify token, take commit X from it
     U->>F: read CI files + fingerprint at commit X
     U->>U: verify
     alt fingerprint valid
@@ -66,12 +67,33 @@ The CI files are everything under `.github/workflows`,
 The fingerprint is ordinary file content, not a commit signature. That
 is why it survives squash and rebase merges, which create new commits.
 
+## Which commit? The identity token
+
+The fingerprint says "the CI files of commit X are good". It does not
+say which commit a job was built from. If the job could tell the server
+that itself, a tampered job would simply name an older, clean commit.
+
+So the commit must come from someone the job cannot influence. GitHub
+gives each job a short-lived, signed identity token that names the
+repository, the branch and the commit the job runs for. The job passes
+it on with the upload request, and the server reads the commit from it.
+
+| Statement | Who says it | Can the job fake it? |
+|---|---|---|
+| "The CI files of commit X are good" | the re-render service (fingerprint) | no |
+| "This job runs commit X" | GitHub (identity token) | no |
+
+Both are needed. `server.py` does both checks.
+
 ## What the server checks
 
 ```mermaid
 flowchart TD
-    A[Upload request for commit X] --> B{Signature of the<br>fingerprint valid?}
-    B -- no --> R[Refuse]
+    A[Upload request with identity token] --> T{Token signed by GitHub,<br>for this feedstock,<br>a push to a branch?}
+    T -- no --> R[Refuse]
+    T -- yes --> X[Take commit X from the token,<br>read its files]
+    X --> B{Signature of the<br>fingerprint valid?}
+    B -- no --> R
     B -- yes --> C{Fingerprint is for<br>this feedstock?}
     C -- no --> R
     C -- yes --> D{conda-smithy version<br>new enough?}
@@ -85,6 +107,7 @@ Each check stops one attack:
 
 | Check | What it stops |
 |---|---|
+| Identity token | a job naming a commit it was not built from; uploads from pull requests and from other repositories |
 | Signature | an edited fingerprint, or one made by someone else |
 | Feedstock name | copying signed CI files from another feedstock |
 | Minimum conda-smithy version | going back to old CI files with a known weakness |
@@ -103,9 +126,9 @@ Each check stops one attack:
 - **Going back to an older signed state.** A fingerprint never expires.
   Old CI files of the same feedstock stay acceptable as long as their
   conda-smithy version is above the minimum.
-- **A lying build job.** The server must know which commit was really
-  built. That needs the identity token from the CI provider; without it
-  a tampered job can simply name a clean commit.
+- **Azure.** The identity token check here is for GitHub Actions only.
+  Azure Pipelines has such a token too, with other fields; see the
+  tests in `token-test`.
 - **The package itself.** Nothing here shows that the uploaded file is
   the output of that build.
 
@@ -148,9 +171,29 @@ Each check stops one attack:
 | Real system | In this prototype |
 |---|---|
 | Re-render service | `fingerprint.py sign`. It does not re-render; it fingerprints the CI files that are there |
-| Upload server | `fingerprint.py verify`. It reads a folder, not a git commit |
-| Service key | a throwaway key from `fingerprint.py keygen` |
-| Which commit was built | not part of this; see the identity token tests in `token-test` |
+| Upload server | `server.py`. It verifies the identity token, reads the files of that commit from git, and verifies the fingerprint |
+| Service key | a throwaway key from `fingerprint.py keygen`. The public half is `service.pub` |
+| A feedstock with a CI job | this repository itself, see below |
+
+### The demo in CI
+
+This repository plays the feedstock. Its only CI file is
+`.github/workflows/demo.yml`, and `.ci-fingerprint.json` is the signed
+fingerprint of it. On every push the workflow asks GitHub for an
+identity token and pipes it into `server.py`, which prints `OK` or
+`REFUSED`.
+
+Changing the workflow file without signing again makes the job fail,
+which is the point. To sign again (needs the private key, which is not
+in the repository):
+
+```
+pixi run python fingerprint.py sign . --smithy-version 3.50.0 --key service.key
+```
+
+Not realistic about the demo: the "server" runs inside the same CI job
+it is checking, and it takes the public key from the repository. A real
+server is a separate machine with its own copy of the key.
 
 ## Usage
 
@@ -172,4 +215,10 @@ pixi run python fingerprint.py verify path/to/x-feedstock --min-smithy-version 3
   a squash merge;
 - refused: changed script, changed list of builds, added workflow file,
   removed file, edited fingerprint, wrong key, missing fingerprint,
-  fingerprint used for another feedstock, too old conda-smithy version.
+  fingerprint used for another feedstock, too old conda-smithy version;
+- upload requests: accepted from a clean commit; refused from a tampered
+  commit, from a pull request, when not started by a push, and with a
+  token of another repository.
+
+The tests use made-up token contents. The real token, with GitHub's
+signature, is only checked in the CI demo.

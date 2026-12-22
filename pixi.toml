@@ -7,6 +7,7 @@ platforms = ["osx-arm64", "osx-64", "linux-64"]
 python = "3.12.*"
 cryptography = "*"
 packaging = "*"
+pyjwt = "*"
 pytest = "*"
 git = "*"
 

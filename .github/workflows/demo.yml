@@ -1,0 +1,29 @@
+name: demo
+
+on:
+  push:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: prefix-dev/setup-pixi@v0.8.1
+      - name: Tests
+        run: pixi run test
+      # The job asks GitHub for its identity token and hands it to the
+      # "server", which here is just a script in the same job.
+      - name: Upload request, checked by the server
+        run: |
+          curl -sS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=feedstock-ci-fingerprint-demo" \
+            | pixi run python server.py \
+                --repository DerThorsten/feedstock-ci-fingerprint \
+                --key service.pub
