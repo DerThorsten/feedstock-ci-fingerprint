@@ -1,0 +1,4 @@
+.pixi/
+feedstocks/
+__pycache__/
+*.key
