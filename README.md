@@ -172,7 +172,7 @@ Each check stops one attack:
 |---|---|
 | Re-render service | `fingerprint.py sign`. It does not re-render; it fingerprints the CI files that are there |
 | Upload server | `server.py`. It verifies the identity token, reads the files of that commit from git, and verifies the fingerprint |
-| Service key | a throwaway key from `fingerprint.py keygen`. The public half is `service.pub` |
+| Service key | `demo-service.key` and `demo-service.pub`, a throwaway pair made with `fingerprint.py keygen` |
 | A feedstock with a CI job | this repository itself, see below |
 
 ### The demo in CI
@@ -184,16 +184,20 @@ identity token and pipes it into `server.py`, which prints `OK` or
 `REFUSED`.
 
 Changing the workflow file without signing again makes the job fail,
-which is the point. To sign again (needs the private key, which is not
-in the repository):
+which is the point. To sign again:
 
 ```
-pixi run python fingerprint.py sign . --smithy-version 3.50.0 --key service.key
+pixi run python fingerprint.py sign . --smithy-version 3.50.0 --key demo-service.key
 ```
 
-Not realistic about the demo: the "server" runs inside the same CI job
-it is checking, and it takes the public key from the repository. A real
-server is a separate machine with its own copy of the key.
+Two demo shortcuts:
+
+- The private key `demo-service.key` is committed on purpose, so anyone
+  can sign. It protects nothing. In a real system it would exist only
+  inside the re-render service.
+- The "server" runs inside the same CI job it is checking, and takes
+  the public key from the repository. A real server is a separate
+  machine with its own copy of the public key.
 
 ## Usage
 

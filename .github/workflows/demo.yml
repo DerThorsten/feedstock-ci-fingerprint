@@ -26,4 +26,4 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=feedstock-ci-fingerprint-demo" \
             | pixi run python server.py \
                 --repository DerThorsten/feedstock-ci-fingerprint \
-                --key service.pub
+                --key demo-service.pub
