@@ -3,18 +3,53 @@
 Prototype: check that the CI files of a conda-forge feedstock were
 written by a trusted re-render service, before a package is published.
 
-## The problem
+## The idea in simple steps
 
-Every feedstock contains generated CI files (workflow files, build
-scripts, the list of builds). Nobody reviews them, so a hand edit can go
-unnoticed, and the package it builds is published anyway.
+**The worry**
 
-## The idea
+1. Every feedstock has CI files. They tell GitHub how to build the
+   package and upload it.
+2. A program (conda-smithy) writes these files. Nobody reads them.
+3. So someone could change one by hand, and nobody would notice. The
+   package would be built with the changed file and published.
 
-Only one trusted service re-renders feedstocks. After each re-render it
-writes a signed fingerprint of the CI files into the feedstock. The
-upload server refuses packages from commits whose CI files do not match
-a valid fingerprint.
+**Step 1: a signed file in the repo**
+
+4. Only one trusted service is allowed to write the CI files.
+5. When it has written them, it also writes a small file into the repo
+   that says: "the CI files of this feedstock have these hashes".
+6. The service signs that file with its secret key. Nobody else can make
+   that signature.
+7. If anyone changes a CI file afterwards, its hash no longer matches
+   the signed file.
+
+**Step 2: the upload**
+
+8. CI builds the package and sends an upload request to the server:
+   "here is the package".
+9. The server needs to know which commit the package was built from, so
+   it can look at the CI files of that commit.
+10. The job must not be the one who says that. A job running changed CI
+    files could lie and name an old, clean commit.
+11. So GitHub says it. GitHub gives the job a signed note: "this job
+    runs for repo X, at commit Y". The job cannot change the note. It
+    just passes it on with the upload request.
+
+**Step 3: the check**
+
+12. The server checks GitHub's signature on the note and reads the
+    commit from it.
+13. It looks at that commit: is the signed file there, and is the
+    signature really the service's?
+14. It hashes the CI files of that commit and compares them with the
+    hashes in the signed file.
+15. All the same: publish the package. Anything different: do not
+    publish.
+
+**In one sentence:** the service vouches for the CI files, GitHub
+vouches for the commit, and the server only publishes when both agree.
+
+The same as a picture:
 
 ```mermaid
 sequenceDiagram
@@ -67,16 +102,11 @@ The CI files are everything under `.github/workflows`,
 The fingerprint is ordinary file content, not a commit signature. That
 is why it survives squash and rebase merges, which create new commits.
 
-## Which commit? The identity token
+## Two signatures, two questions
 
-The fingerprint says "the CI files of commit X are good". It does not
-say which commit a job was built from. If the job could tell the server
-that itself, a tampered job would simply name an older, clean commit.
-
-So the commit must come from someone the job cannot influence. GitHub
-gives each job a short-lived, signed identity token that names the
-repository, the branch and the commit the job runs for. The job passes
-it on with the upload request, and the server reads the commit from it.
+The signed file in the repo is called the **fingerprint** below.
+GitHub's signed note is called the **identity token**; it is valid for
+a few minutes and names the repository, the branch and the commit.
 
 | Statement | Who says it | Can the job fake it? |
 |---|---|---|
